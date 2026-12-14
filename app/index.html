@@ -17,18 +17,18 @@
       <div class="logo"><span class="logo-mark" aria-hidden="true">&#9790;</span><span>Qamar Invest</span></div>
       <p class="eyebrow">Qamar Invest - Content Review</p>
       <h1>Every claim,<br><span class="gradient-text">checked</span> before<br>it publishes.</h1>
-      <p class="lede">Submit. Screen. Sign off.</p>
-      <div class="auth-flow" aria-hidden="true"><span>Submit</span><i></i><span>AI screen</span><i></i><span>Sign-off</span></div>
+      <p class="lede">Marketing submits. AI screens against the Shariah and financial promotion rulebook. The right reviewers decide. Nothing slips through, and every step is on the record.</p>
       <ul class="auth-points">
-        <li><span class="auth-dot dot-gold" aria-hidden="true">&#9889;</span><strong>Screened in seconds</strong></li>
-        <li><span class="auth-dot dot-lilac" aria-hidden="true">&#10003;</span><strong>Human sign-off</strong></li>
-        <li><span class="auth-dot dot-mint" aria-hidden="true">&#9776;</span><strong>Full audit trail</strong></li>
+        <li><strong>Screened in seconds</strong><span>Rule-by-rule findings with a suggested fix for each issue.</span></li>
+        <li><strong>Human sign-off</strong><span>Shariah and Compliance reviewers approve only their region.</span></li>
+        <li><strong>Full audit trail</strong><span>Who did what, and when, on every submission.</span></li>
       </ul>
-      <p class="fineprint">Fictional demo data.</p>
+      <p class="fineprint">Fictional demo product. Made-up rules and data only.</p>
     </div>
 
     <div class="auth-card">
       <h2>Sign in</h2>
+      <p class="muted">Use a test account below, or enter credentials manually.</p>
       <div id="config-warning" class="alert alert-warn" hidden>
         Backend not configured yet. Set <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> in <code>config.js</code>.
       </div>
@@ -37,15 +37,15 @@
           <input id="login-email" type="email" autocomplete="username" placeholder="submitter.a@qamar.test" required>
         </label>
         <label>Password
-          <input id="login-password" type="password" autocomplete="current-password" placeholder="Password" required>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="Test password" required>
         </label>
         <div id="login-error" class="alert alert-error" hidden></div>
         <button id="login-btn" class="btn btn-primary btn-block" type="submit">Sign in</button>
       </form>
 
-      <div class="divider"><span>Test accounts</span></div>
+      <div class="divider"><span>Quick sign in as a test user</span></div>
       <div id="quick-users" class="quick-grid"></div>
-      <p class="fineprint">Password: <code>QamarTest!2026</code></p>
+      <p class="fineprint">Test password for all accounts: <code>QamarTest!2026</code></p>
     </div>
   </section>
 
@@ -67,7 +67,7 @@
           <div id="notif-panel" class="notif-panel" role="dialog" aria-label="Notifications" hidden>
             <div class="notif-head">
               <strong>Notifications</strong>
-              <button id="notif-mark-all" class="btn btn-ghost btn-sm" type="button">Mark read</button>
+              <button id="notif-mark-all" class="btn btn-ghost btn-sm" type="button">Mark all read</button>
             </div>
             <div id="notif-list" class="notif-list"></div>
           </div>
@@ -81,6 +81,7 @@
     <main class="layout">
       <div class="col-main">
         <div class="page-head">
+          <p class="eyebrow">Qamar Invest - Content Review</p>
           <h1 id="page-title">Dashboard</h1>
           <p id="page-subtitle" class="muted"></p>
         </div>
@@ -90,16 +91,19 @@
         <!-- Submitter: new submission -->
         <section id="submit-panel" class="card" hidden>
           <div class="card-head">
-            <div><h2>New</h2></div>
+            <div>
+              <h2>New submission</h2>
+              <p class="muted">Saving runs the automated screening straight away.</p>
+            </div>
           </div>
           <div class="sample-row">
-            <span class="sample-label">Samples</span>
+            <span class="sample-label">Load a sample:</span>
             <div id="sample-buttons" class="sample-buttons"></div>
           </div>
           <form id="submit-form" novalidate>
             <div class="form-grid">
               <label class="span-2">Title
-                <input id="f-title" type="text" placeholder="Title" required maxlength="160">
+                <input id="f-title" type="text" placeholder="e.g. SAMPLE-01 - Instagram caption (UK)" required maxlength="160">
               </label>
               <label>Region
                 <select id="f-region" required>
@@ -120,14 +124,17 @@
                 </select>
               </label>
               <label class="span-2">Content
-                <textarea id="f-content" rows="6" placeholder="Paste copy" required></textarea>
+                <textarea id="f-content" rows="6" placeholder="Paste the marketing copy exactly as it would publish, including the risk warning." required></textarea>
               </label>
             </div>
-            <div class="risk-hint"><span aria-hidden="true">&#9888;</span> <strong>UK</strong> "Capital at risk. The value of investments can go down as well as up." <strong>UAE</strong> "Investing involves risk."</div>
+            <div class="risk-hint">
+              Required risk warning: <strong>UK</strong> "Capital at risk. The value of investments can go down as well as up."
+              <strong>UAE</strong> "Investing involves risk."
+            </div>
             <div id="submit-error" class="alert alert-error" hidden></div>
             <div class="form-actions">
-              <button id="submit-btn" class="btn btn-primary" type="submit">Submit</button>
-              <span id="screening-note" class="muted" hidden>Screening...</span>
+              <button id="submit-btn" class="btn btn-primary" type="submit">Submit for screening</button>
+              <span id="screening-note" class="muted" hidden>Screening against the rulebook...</span>
             </div>
           </form>
         </section>
@@ -139,9 +146,9 @@
               <h2 id="list-title">Submissions</h2>
               <p id="list-subtitle" class="muted"></p>
             </div>
-            <label class="filter-label"><span class="sr-only">Status</span>
-              <select id="status-filter" aria-label="Filter by status">
-                <option value="">All</option>
+            <label class="filter-label">Status
+              <select id="status-filter">
+                <option value="">All statuses</option>
                 <option value="screening">Screening</option>
                 <option value="in_review">In review</option>
                 <option value="changes_needed">Changes needed</option>
@@ -162,14 +169,15 @@
         <section id="detail-panel" class="card detail-card">
           <div id="detail-empty" class="empty">
             <div class="empty-mark" aria-hidden="true">&#9790;</div>
-            <h2>Select one</h2>
+            <h2>Select a submission</h2>
+            <p class="muted">Findings, reviews and the audit log will appear here.</p>
           </div>
           <div id="detail-content" hidden></div>
         </section>
       </aside>
     </main>
 
-    <footer class="footer">Fictional demo.</footer>
+    <footer class="footer">Qamar Invest is fictional. Rules shown are simplified for this exercise and are not Shariah or regulatory guidance.</footer>
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
