@@ -100,9 +100,9 @@ function toast(message, isError) {
 
 function roleLabel(profile) {
   if (!profile) return "";
-  if (profile.role === "submitter") return "Submitter (Marketing)";
-  if (profile.role === "shariah") return `Shariah Reviewer (${profile.region || ""})`;
-  if (profile.role === "compliance") return `Compliance Reviewer (${profile.region || ""})`;
+  if (profile.role === "submitter") return "Submitter";
+  if (profile.role === "shariah") return `Shariah \u00b7 ${profile.region || ""}`;
+  if (profile.role === "compliance") return `Compliance \u00b7 ${profile.region || ""}`;
   return profile.role;
 }
 
@@ -200,18 +200,18 @@ function renderShell() {
     `<span><strong>${escapeHtml(name)}</strong><br><span class="muted">${escapeHtml(roleLabel(p))}</span></span>`;
 
   if (p.role === "submitter") {
-    $("page-title").textContent = "Your submissions";
-    $("page-subtitle").textContent = "Submit content, fix what screening flags, and track approvals. You only see your own submissions.";
+    $("page-title").textContent = "Submissions";
+    $("page-subtitle").textContent = "Yours only.";
     $("submit-panel").hidden = false;
-    $("list-title").textContent = "My submissions";
-    $("list-subtitle").textContent = "Newest first. Select one to see findings and the audit log.";
+    $("list-title").textContent = "Mine";
+    $("list-subtitle").textContent = "";
   } else {
     const team = p.role === "shariah" ? "Shariah" : "Compliance";
-    $("page-title").textContent = `${team} review queue`;
-    $("page-subtitle").textContent = `Submissions routed to ${team} for the ${p.region} region. Access is enforced in the database, not just this screen.`;
+    $("page-title").textContent = `${team} queue`;
+    $("page-subtitle").textContent = `${p.region} only.`;
     $("submit-panel").hidden = true;
     $("list-title").textContent = "Queue";
-    $("list-subtitle").textContent = "Select a submission to review findings and decide.";
+    $("list-subtitle").textContent = "";
   }
 }
 
@@ -292,7 +292,7 @@ function renderNotifications() {
     state.unreadCount > 0 ? `Notifications, ${state.unreadCount} unread` : "Notifications");
 
   if (!state.notifications.length) {
-    list.innerHTML = `<div class="notif-empty">No notifications yet.</div>`;
+    list.innerHTML = `<div class="notif-empty"><span aria-hidden="true">&#9790;</span> None yet</div>`;
     return;
   }
   list.innerHTML = state.notifications.map((n) => {
@@ -302,13 +302,11 @@ function renderNotifications() {
             data-notification="${escapeHtml(n.id)}" data-submission="${escapeHtml(n.submission_id || "")}">
       <span class="notif-item-top">
         <span class="notif-title">${escapeHtml(n.title)}</span>
-        ${unread ? `<span class="notif-dot" aria-hidden="true"></span>` : ""}
+        <span class="notif-time">${escapeHtml(fmtDate(n.created_at))}</span>
+        ${unread ? `<span class="notif-dot" aria-label="Unread"></span>` : ""}
       </span>
       <span class="notif-message">${escapeHtml(n.message)}</span>
-      <span class="notif-meta">${n.status ? statusBadge(n.status) : ""}
-        <span>${escapeHtml(fmtDate(n.created_at))}</span>
-        ${unread ? `<span>Unread</span>` : ""}
-      </span>
+      ${n.status ? `<span class="notif-meta">${statusBadge(n.status)}</span>` : ""}
     </button>`;
   }).join("");
   list.querySelectorAll("[data-notification]").forEach((btn) => {
@@ -389,7 +387,7 @@ async function openNotification(notificationId, submissionId) {
     if (state.submissions.some((s) => s.id === submissionId)) {
       await selectSubmission(submissionId);
     } else {
-      toast("That submission is not in your current list.");
+      toast("Not in your list.");
     }
   }
 }
@@ -407,7 +405,7 @@ async function loadSubmissions(keepSelection) {
   state.loadingList = false;
   if (error) {
     $("list-state").innerHTML =
-      `<div class="alert alert-error">Could not load submissions: ${escapeHtml(error.message)}</div>`;
+      `<div class="alert alert-error">${escapeHtml(error.message)}</div>`;
     $("submission-list").innerHTML = "";
     return;
   }
@@ -426,28 +424,42 @@ async function loadSubmissions(keepSelection) {
 
 function renderListState() {
   $("list-state").innerHTML =
-    `<div class="loading"><div class="spinner"></div>Loading submissions...</div>`;
+    `<div class="loading" role="status" aria-label="Loading"><div class="spinner"></div></div>`;
 }
 
 function renderStats() {
   const counts = {};
   state.submissions.forEach((s) => { counts[s.status] = (counts[s.status] || 0) + 1; });
+  const total = state.submissions.length || 1;
   const tiles = isReviewer()
     ? [
-        [counts.in_review || 0, "Awaiting review"],
-        [counts.screening_failed || 0, "Screening failed"],
-        [counts.approved || 0, "Approved"],
-        [state.submissions.length, "Visible to you"]
+        [counts.in_review || 0, "Waiting", "violet"],
+        [counts.screening_failed || 0, "Failed", "red"],
+        [counts.approved || 0, "Approved", "ok"],
+        [state.submissions.length, "Visible", "gold"]
       ]
     : [
-        [state.submissions.length, "Submitted"],
-        [counts.in_review || 0, "In review"],
-        [counts.changes_needed || 0, "Changes needed"],
-        [counts.approved || 0, "Approved"]
+        [state.submissions.length, "Total", "gold"],
+        [counts.in_review || 0, "In review", "violet"],
+        [counts.changes_needed || 0, "Fix", "amber"],
+        [counts.approved || 0, "Approved", "ok"]
       ];
+  const order = ["approved", "in_review", "changes_needed", "auto_rejected", "rejected", "screening", "screening_failed"];
+  const segments = order.filter((k) => counts[k]).map((k) =>
+    `<span class="dist-seg st-${k}" style="width:${(counts[k] / total) * 100}%"
+      title="${escapeHtml(STATUS_LABELS[k] || k)}: ${counts[k]}"></span>`).join("");
+  const legend = order.filter((k) => counts[k]).map((k) =>
+    `<span class="dist-key"><i class="dist-dot st-${k}"></i>${escapeHtml(STATUS_LABELS[k] || k)} ${counts[k]}</span>`).join("");
   $("stats").innerHTML = tiles
-    .map(([n, label]) => `<div class="stat"><b>${escapeHtml(n)}</b><span>${escapeHtml(label)}</span></div>`)
-    .join("");
+    .map(([n, label, tone]) => `<div class="stat tone-${tone}">
+      <span class="stat-dot" aria-hidden="true"></span><b>${escapeHtml(n)}</b><span>${escapeHtml(label)}</span>
+      <span class="stat-bar" aria-hidden="true"><i style="width:${Math.round((n / total) * 100)}%"></i></span></div>`)
+    .join("") +
+    (state.submissions.length
+      ? `<div class="dist" role="img" aria-label="Status mix: ${escapeHtml(order.filter((k) => counts[k]).map((k) => `${STATUS_LABELS[k] || k} ${counts[k]}`).join(", "))}">
+           <div class="dist-bar" aria-hidden="true">${segments}</div>
+           <div class="dist-legend" aria-hidden="true">${legend}</div></div>`
+      : "");
 }
 
 function renderList() {
@@ -455,24 +467,27 @@ function renderList() {
   const items = state.submissions.filter((s) => !filter || s.status === filter);
   $("list-state").innerHTML = "";
   if (!items.length) {
-    $("submission-list").innerHTML = state.submissions.length
-      ? `<div class="empty"><div class="empty-mark">&#9790;</div><p>No submissions with this status.</p></div>`
-      : `<div class="empty"><div class="empty-mark">&#9790;</div><p>${isReviewer()
-          ? "Nothing in your queue yet. Submissions routed to your team and region will appear here."
-          : "No submissions yet. Load a sample above or write your first one."}</p></div>`;
+    $("submission-list").innerHTML =
+      `<div class="empty"><div class="empty-mark" aria-hidden="true">&#9790;</div><p>${state.submissions.length ? "No matches here" : "Nothing here yet"}</p></div>`;
     return;
   }
   $("submission-list").innerHTML = items.map((s) => `
-    <button type="button" class="sub-item ${s.id === state.selectedId ? "selected" : ""}" data-select="${escapeHtml(s.id)}">
-      <span class="sub-top">
-        <span class="sub-title">${escapeHtml(s.title)}</span>
-        ${statusBadge(s.status)}
+    <button type="button" class="sub-item ${s.id === state.selectedId ? "selected" : ""}" data-select="${escapeHtml(s.id)}"
+            aria-label="${escapeHtml(s.title)}, ${escapeHtml(STATUS_LABELS[s.status] || s.status)}">
+      <span class="sub-bar st-${escapeHtml(s.status)}" aria-hidden="true"></span>
+      <span class="sub-body">
+        <span class="sub-top">
+          <span class="sub-title">${escapeHtml(s.title)}</span>
+          ${statusBadge(s.status)}
+        </span>
+        <span class="sub-meta">
+          <span class="tag">${escapeHtml(s.region)}</span>
+          <span class="tag">${escapeHtml(s.channel)}</span>
+          <span class="tag">v${escapeHtml(s.version)}</span>
+          <span>${escapeHtml(fmtDate(s.created_at))}</span>
+        </span>
+        <span class="sub-preview">${escapeHtml(s.content)}</span>
       </span>
-      <span class="sub-meta">
-        <span>${escapeHtml(s.region)}</span><span>${escapeHtml(s.channel)}</span>
-        <span>Version ${escapeHtml(s.version)}</span><span>${escapeHtml(fmtDate(s.created_at))}</span>
-      </span>
-      <span class="sub-preview">${escapeHtml(s.content)}</span>
     </button>`).join("");
   document.querySelectorAll("[data-select]").forEach((btn) => {
     btn.addEventListener("click", () => selectSubmission(btn.getAttribute("data-select")));
@@ -500,7 +515,7 @@ async function loadDetail(id) {
   $("detail-empty").hidden = true;
   const box = $("detail-content");
   box.hidden = false;
-  box.innerHTML = `<div class="loading"><div class="spinner"></div>Loading submission...</div>`;
+  box.innerHTML = `<div class="loading" role="status" aria-label="Loading"><div class="spinner"></div></div>`;
 
   const [subRes, findRes, revRes, auditRes] = await Promise.all([
     state.supabase.from("submissions").select("*").eq("id", id).single(),
@@ -510,7 +525,7 @@ async function loadDetail(id) {
   ]);
 
   if (subRes.error) {
-    box.innerHTML = `<div class="alert alert-error">Could not load this submission: ${escapeHtml(subRes.error.message)}</div>`;
+    box.innerHTML = `<div class="alert alert-error">${escapeHtml(subRes.error.message)}</div>`;
     return;
   }
   state.detail = {
@@ -523,28 +538,23 @@ async function loadDetail(id) {
 }
 
 function nextStepHtml(s, findings) {
-  const escalateTeams = [...new Set(
+  const teams = [...new Set(
     findings.filter((f) => f.severity === "ESCALATE").map((f) => f.team)
   )];
+  const line = (cls, icon, text) =>
+    `<div class="next-step ${cls}"><span aria-hidden="true">${icon}</span> ${text}</div>`;
   switch (s.status) {
-    case "screening":
-      return `<div class="next-step info"><strong>Screening now.</strong> The rulebook check is running. Refresh in a few seconds.</div>`;
-    case "auto_rejected":
-      return `<div class="next-step bad"><strong>Auto-rejected.</strong> An ABSOLUTE rule was broken, so this version cannot be approved by anyone. Edit the content and resubmit as a new version.</div>`;
-    case "changes_needed":
-      return `<div class="next-step warn"><strong>Changes needed.</strong> Only FIX-level issues were found. Apply the suggested fixes, then edit and resubmit.</div>`;
+    case "screening": return line("info", "&#8987;", "Screening...");
+    case "auto_rejected": return line("bad", "&#9940;", "Auto-rejected \u00b7 edit + resubmit");
+    case "changes_needed": return line("warn", "&#9998;", "Fix + resubmit");
     case "in_review":
-      return escalateTeams.length
-        ? `<div class="next-step info"><strong>In review.</strong> Waiting on ${escapeHtml(escalateTeams.join(" and "))} approval${escalateTeams.length > 1 ? ". Both teams must approve" : ""}.</div>`
-        : `<div class="next-step info"><strong>No issues found.</strong> Waiting on Compliance final sign-off for the ${escapeHtml(s.region)} region.</div>`;
-    case "screening_failed":
-      return `<div class="next-step warn"><strong>Screening failed.</strong> The AI check did not complete, so this is not approved. Retry screening below.</div>`;
-    case "approved":
-      return `<div class="next-step good"><strong>Approved.</strong> This version can be published.</div>`;
-    case "rejected":
-      return `<div class="next-step bad"><strong>Rejected by a reviewer.</strong> See the review note below, edit, and resubmit.</div>`;
-    default:
-      return "";
+      return teams.length
+        ? line("info", "&#128065;", `Waiting: ${escapeHtml(teams.join(" + "))}`)
+        : line("info", "&#10003;", `No issues \u00b7 Compliance sign-off (${escapeHtml(s.region)})`);
+    case "screening_failed": return line("warn", "&#9888;", "Screening failed \u00b7 retry");
+    case "approved": return line("good", "&#10003;", "Approved \u00b7 publish");
+    case "rejected": return line("bad", "&#10005;", "Rejected \u00b7 edit + resubmit");
+    default: return "";
   }
 }
 
@@ -552,53 +562,97 @@ function findingsHtml(findings, version) {
   const current = findings.filter((f) => f.version === version);
   const shown = current.length ? current : findings;
   if (!shown.length) {
-    return `<p class="muted">No findings recorded for this version. Either screening found no issues, or it has not run yet.</p>`;
+    return `<div class="clear-state"><span class="clear-mark" aria-hidden="true">&#10003;</span> No findings</div>`;
   }
   const order = { ABSOLUTE: 0, ESCALATE: 1, FIX: 2 };
   const sorted = [...shown].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
-  const rows = sorted.map((f) => `
-    <tr>
-      <td><span class="rule-id">${escapeHtml(f.rule_id)}</span></td>
-      <td>${escapeHtml(f.team)}</td>
-      <td>${severityBadge(f.severity)}</td>
-      <td class="excerpt">${escapeHtml(f.excerpt || "-")}</td>
-      <td>${escapeHtml(f.suggested_fix || "-")}</td>
-    </tr>`).join("");
-  return `<div style="overflow-x:auto"><table class="findings">
-    <thead><tr><th>Rule</th><th>Team</th><th>Severity</th><th>Offending text</th><th>Suggested fix</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>
-    <p class="fineprint">Every finding is shown, not only the most severe. Overall status follows the most severe finding.</p>`;
+  return `<div class="finding-list">${sorted.map((f) => `
+    <article class="finding-card sev-${escapeHtml(f.severity)}">
+      <div class="finding-top">
+        <span class="rule-chip">${escapeHtml(f.rule_id)}</span>
+        <span class="tag">${escapeHtml(f.team)}</span>
+        ${severityBadge(f.severity)}
+      </div>
+      ${f.excerpt ? `<p class="excerpt">&ldquo;${escapeHtml(f.excerpt)}&rdquo;</p>` : ""}
+      ${f.suggested_fix ? `<p class="finding-fix"><span aria-hidden="true">&#8594;</span> ${escapeHtml(f.suggested_fix)}</p>` : ""}
+    </article>`).join("")}</div>`;
 }
 
 function reviewsHtml(reviews, version) {
-  if (!reviews.length) return `<p class="muted">No reviewer decisions yet.</p>`;
+  if (!reviews.length) return `<div class="clear-state muted-state"><span aria-hidden="true">&#9675;</span> No decisions yet</div>`;
   return reviews.map((r) => `
     <div class="review-item">
-      <span class="decision-${escapeHtml(r.decision)}">${escapeHtml(r.decision)}</span>
-      by <strong>${escapeHtml(r.team)}</strong> reviewer
-      <span class="muted">- version ${escapeHtml(r.version)}${r.version === version ? " (current)" : ""}, ${escapeHtml(fmtDate(r.created_at))}</span>
-      ${r.note ? `<div>${escapeHtml(r.note)}</div>` : ""}
+      <span class="avatar review-avatar" aria-hidden="true">${escapeHtml(String(r.team || "?").charAt(0).toUpperCase())}</span>
+      <span class="review-body">
+        <span class="review-top">
+          <span class="badge ${r.decision === "approved" ? "st-approved" : "st-rejected"}">${escapeHtml(r.decision)}</span>
+          <strong>${escapeHtml(r.team)}</strong>
+          <span class="muted">v${escapeHtml(r.version)}${r.version === version ? " \u00b7 current" : ""} \u00b7 ${escapeHtml(fmtDate(r.created_at))}</span>
+        </span>
+        ${r.note ? `<span class="review-note">${escapeHtml(r.note)}</span>` : ""}
+      </span>
     </div>`).join("");
 }
 
 function auditHtml(audit) {
-  if (!audit.length) return `<p class="muted">No audit entries yet.</p>`;
-  return audit.map((a) => {
-    let detail = "";
-    if (a.detail && typeof a.detail === "object") {
-      const parts = Object.entries(a.detail)
-        .filter(([, v]) => v !== null && v !== undefined && v !== "")
-        .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);
-      detail = parts.join(" - ");
-    } else if (a.detail) {
-      detail = String(a.detail);
-    }
-    return `<div class="audit-item">
-      <div><span class="audit-action">${escapeHtml(String(a.action || "").replace(/_/g, " "))}</span>
-      <span class="audit-meta">by ${escapeHtml(a.actor_label || (a.actor_id ? "user" : "system"))} - ${escapeHtml(fmtDate(a.created_at))}</span></div>
-      ${detail ? `<div class="audit-meta">${escapeHtml(detail)}</div>` : ""}
-    </div>`;
-  }).join("");
+  if (!audit.length) return `<div class="clear-state muted-state"><span aria-hidden="true">&#9675;</span> No entries yet</div>`;
+  return audit.map((a) => `
+    <div class="audit-item">
+      <span class="audit-action">${escapeHtml(String(a.action || "").replace(/_/g, " "))}</span>
+      <span class="audit-meta">${escapeHtml(a.actor_label || (a.actor_id ? "user" : "system"))} \u00b7 ${escapeHtml(fmtDate(a.created_at))}</span>
+    </div>`).join("");
+}
+
+function severityBarHtml(s, current, counts) {
+  if (!current.length) {
+    const pending = s.status === "screening" || s.status === "screening_failed";
+    return `<div class="sev-bar" role="img" aria-label="${pending ? "Findings pending" : "No findings"}">
+      <span class="sev-seg ${pending ? "sev-pending" : "sev-none"}" style="width:100%"></span></div>`;
+  }
+  const total = current.length;
+  const segs = ["ABSOLUTE", "ESCALATE", "FIX"].filter((k) => counts[k]).map((k) =>
+    `<span class="sev-seg sev-${k}" style="width:${(counts[k] / total) * 100}%"></span>`).join("");
+  const label = ["ABSOLUTE", "ESCALATE", "FIX"].filter((k) => counts[k])
+    .map((k) => `${counts[k]} ${k}`).join(", ");
+  return `<div class="sev-bar" role="img" aria-label="Findings: ${escapeHtml(label)}">${segs}</div>`;
+}
+
+function progressHtml(s, findings) {
+  const current = findings.filter((f) => f.version === s.version);
+  const counts = {};
+  current.forEach((f) => { counts[f.severity] = (counts[f.severity] || 0) + 1; });
+  const map = {
+    screening:        { pct: 38,  steps: ["done", "current", "", ""], fill: "" },
+    screening_failed: { pct: 38,  steps: ["done", "warn", "", ""], fill: "warn" },
+    in_review:        { pct: 62,  steps: ["done", "done", "current", ""], fill: "" },
+    changes_needed:   { pct: 100, steps: ["done", "done", "skipped", "warn"], fill: "warn" },
+    auto_rejected:    { pct: 100, steps: ["done", "done", "skipped", "terminal"], fill: "bad" },
+    approved:         { pct: 100, steps: ["done", "done", "done", "done"], fill: "good" },
+    rejected:         { pct: 100, steps: ["done", "done", "done", "terminal"], fill: "bad" }
+  };
+  const m = map[s.status] || { pct: 12, steps: ["current", "", "", ""], fill: "" };
+  const labels = ["Submitted", "AI screened", "Human review",
+    s.status === "approved" ? "Approved" :
+    s.status === "rejected" ? "Rejected" :
+    s.status === "auto_rejected" ? "Auto-rejected" :
+    s.status === "changes_needed" ? "Changes needed" : "Decision"];
+  const chips = current.length
+    ? ["ABSOLUTE", "ESCALATE", "FIX"].filter((k) => counts[k])
+        .map((k) => `<span class="progress-chip sev-${k}">${counts[k]} ${k}</span>`).join("")
+    : (s.status === "screening" || s.status === "screening_failed"
+        ? `<span class="progress-chip">Pending</span>`
+        : `<span class="progress-chip none">No findings</span>`);
+  return `
+  <div class="progress-pin">
+    <div class="progress-top">${statusBadge(s.status)}
+      <span class="progress-title" title="${escapeHtml(s.title)}">${escapeHtml(s.title)}</span>
+      <span class="progress-pct">${m.pct}%</span></div>
+    <div class="progress-bar"><div class="progress-fill ${m.fill}" style="width:${m.pct}%"></div></div>
+    <ol class="progress-steps">${labels.map((l, i) =>
+      `<li class="${m.steps[i]}">${escapeHtml(l)}</li>`).join("")}</ol>
+    <div class="progress-chips">${chips}</div>
+    ${severityBarHtml(s, current, counts)}
+  </div>`;
 }
 
 function renderDetail() {
@@ -612,11 +666,11 @@ function renderDetail() {
   const box = $("detail-content");
   box.hidden = false;
   box.innerHTML = `
+    ${progressHtml(s, findings)}
     <div class="detail-head">
-      <div>${statusBadge(s.status)} <span class="tag">${escapeHtml(s.region)}</span>
-      <span class="tag">${escapeHtml(s.channel)}</span> <span class="tag">Version ${escapeHtml(s.version)}</span></div>
-      <h2>${escapeHtml(s.title)}</h2>
-      <div class="muted">Submitted ${escapeHtml(fmtDate(s.created_at))} - updated ${escapeHtml(fmtDate(s.updated_at))}</div>
+      <div class="detail-tags"><span class="tag">${escapeHtml(s.region)}</span>
+      <span class="tag">${escapeHtml(s.channel)}</span> <span class="tag">v${escapeHtml(s.version)}</span>
+      <span class="muted">${escapeHtml(fmtDate(s.created_at))}</span></div>
       ${nextStepHtml(s, findings.filter((f) => f.version === s.version))}
     </div>
 
@@ -624,7 +678,7 @@ function renderDetail() {
       <div class="content-box">${escapeHtml(s.content)}</div>
     </div>
 
-    <div class="detail-section"><h3>Screening findings</h3>
+    <div class="detail-section"><h3>Findings</h3>
       ${findingsHtml(findings, s.version)}
     </div>
 
@@ -633,32 +687,30 @@ function renderDetail() {
     </div>
 
     ${canRetry ? `
-    <div class="detail-section"><h3>Retry screening</h3>
+    <div class="detail-section"><h3>Retry</h3>
       <div class="review-box">
-        <p class="muted" style="margin:0">Screening did not complete. A failed check is never treated as approved.</p>
         <div class="review-actions">
-          <button type="button" class="btn btn-primary" id="retry-btn">Retry screening</button>
+          <button type="button" class="btn btn-primary" id="retry-btn">&#8635; Retry</button>
         </div>
       </div>
     </div>` : ""}
 
     ${canReview ? `
-    <div class="detail-section"><h3>Your decision</h3>
+    <div class="detail-section"><h3>Decision</h3>
       <div class="review-box">
-        <label>Note for the submitter (optional)
-          <textarea id="review-note" rows="3" placeholder="Why are you approving or rejecting?"></textarea>
+        <label>Note
+          <textarea id="review-note" rows="2" placeholder="Optional"></textarea>
         </label>
         <div id="review-error" class="alert alert-error" hidden></div>
         <div class="review-actions">
           <button type="button" class="btn btn-primary" id="approve-btn">Approve</button>
           <button type="button" class="btn btn-danger" id="reject-btn">Reject</button>
         </div>
-        <p class="fineprint" style="margin:0">The backend checks your role, region and team routing before recording this. If both teams were escalated to, both must approve.</p>
       </div>
     </div>` : ""}
 
     ${canEdit ? `
-    <div class="detail-section"><h3>Edit and resubmit</h3>
+    <div class="detail-section"><h3>Edit</h3>
       <form id="edit-form" class="edit-box" novalidate>
         <label>Title<input id="e-title" type="text" value="${escapeHtml(s.title)}" required maxlength="160"></label>
         <div class="form-grid">
@@ -675,13 +727,12 @@ function renderDetail() {
         <label>Content<textarea id="e-content" rows="7" required>${escapeHtml(s.content)}</textarea></label>
         <div id="edit-error" class="alert alert-error" hidden></div>
         <div class="review-actions">
-          <button type="submit" class="btn btn-primary" id="resubmit-btn">Resubmit as version ${escapeHtml(Number(s.version) + 1)}</button>
+          <button type="submit" class="btn btn-primary" id="resubmit-btn">Resubmit v${escapeHtml(Number(s.version) + 1)}</button>
         </div>
-        <p class="fineprint" style="margin:0">Resubmitting runs screening again on the new version. Previous findings and the audit log stay on record.</p>
       </form>
     </div>` : ""}
 
-    <div class="detail-section"><h3>Audit log</h3>
+    <div class="detail-section"><h3>Audit</h3>
       ${auditHtml(audit)}
     </div>`;
 
@@ -732,7 +783,7 @@ async function refreshAfterScreening(id) {
   await loadDetail(id);
   const s = state.detail && state.detail.submission;
   if (s) {
-    toast(`Screening complete: ${STATUS_LABELS[s.status] || s.status}.`);
+    toast(`Screened: ${STATUS_LABELS[s.status] || s.status}`);
   }
   await loadNotifications();
 }
@@ -746,7 +797,7 @@ async function retryScreening(id) {
     await invokeScreen(id);
     await refreshAfterScreening(id);
   } catch (err) {
-    toast("Screening failed again: " + err.message, true);
+    toast("Failed: " + err.message, true);
     await loadSubmissions(true);
     await loadDetail(id);
   } finally {
@@ -766,14 +817,14 @@ async function createSubmission(ev) {
   const errBox = $("submit-error");
   errBox.hidden = true;
   if (!title || !content) {
-    errBox.textContent = "Title and content are both required.";
+    errBox.textContent = "Title + content required.";
     errBox.hidden = false;
     return;
   }
   state.busy = true;
   const btn = $("submit-btn");
   btn.disabled = true;
-  btn.textContent = "Submitting...";
+  btn.textContent = "Screening...";
   $("screening-note").hidden = false;
   try {
     const { data, error } = await state.supabase
@@ -788,7 +839,7 @@ async function createSubmission(ev) {
       .single();
     if (error) throw error;
 
-    toast("Submitted. Screening against the rulebook...");
+    toast("Submitted \u00b7 screening...");
     state.selectedId = data.id;
     await loadSubmissions(true);
     await loadDetail(data.id);
@@ -796,7 +847,7 @@ async function createSubmission(ev) {
     try {
       await invokeScreen(data.id);
     } catch (screenErr) {
-      toast("Saved, but screening could not run: " + screenErr.message, true);
+      toast("Saved \u00b7 screening failed: " + screenErr.message, true);
     }
     await refreshAfterScreening(data.id);
     $("submit-form").reset();
@@ -807,7 +858,7 @@ async function createSubmission(ev) {
   } finally {
     state.busy = false;
     btn.disabled = false;
-    btn.textContent = "Submit for screening";
+    btn.textContent = "Submit";
     $("screening-note").hidden = true;
   }
 }
@@ -821,14 +872,14 @@ async function resubmitSubmission(id) {
   const errBox = $("edit-error");
   errBox.hidden = true;
   if (!title || !content) {
-    errBox.textContent = "Title and content are both required.";
+    errBox.textContent = "Title + content required.";
     errBox.hidden = false;
     return;
   }
   state.busy = true;
   const btn = $("resubmit-btn");
   btn.disabled = true;
-  btn.textContent = "Resubmitting and screening...";
+  btn.textContent = "Screening...";
   try {
     const { error } = await state.supabase.rpc("resubmit_submission", {
       p_submission_id: id,
@@ -841,7 +892,7 @@ async function resubmitSubmission(id) {
     try {
       await invokeScreen(id);
     } catch (screenErr) {
-      toast("Resubmitted, but screening could not run: " + screenErr.message, true);
+      toast("Resubmitted \u00b7 screening failed: " + screenErr.message, true);
     }
     await refreshAfterScreening(id);
   } catch (err) {
@@ -869,7 +920,7 @@ async function reviewSubmission(id, decision) {
       p_note: note || null
     });
     if (error) throw error;
-    toast(decision === "approved" ? "Approval recorded." : "Rejection recorded.");
+    toast(decision === "approved" ? "Approved." : "Rejected.");
     await loadSubmissions(true);
     state.selectedId = id;
     renderList();
@@ -889,9 +940,11 @@ async function reviewSubmission(id, decision) {
 
 function renderQuickUsers() {
   $("quick-users").innerHTML = TEST_USERS.map((u, i) => `
-    <button type="button" class="quick-btn" data-quick="${i}">
-      <strong>${escapeHtml(u.label)}</strong>
-      <span>${escapeHtml(u.email)} - ${escapeHtml(u.hint)}</span>
+    <button type="button" class="quick-btn" data-quick="${i}"
+            title="${escapeHtml(u.email)}" aria-label="Sign in as ${escapeHtml(u.label)}, ${escapeHtml(u.email)}">
+      <span class="avatar" aria-hidden="true">${escapeHtml(u.label.charAt(0))}</span>
+      <span class="quick-text"><strong>${escapeHtml(u.label)}</strong>
+      <span>${escapeHtml(u.hint)}</span></span>
     </button>`).join("");
   document.querySelectorAll("[data-quick]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -935,7 +988,7 @@ async function boot() {
     await loadSubmissions(true);
     if (state.selectedId) await loadDetail(state.selectedId);
     await loadNotifications();
-    toast("Refreshed.");
+    toast("Refreshed");
   });
   $("notif-btn").addEventListener("click", (ev) => {
     ev.stopPropagation();
