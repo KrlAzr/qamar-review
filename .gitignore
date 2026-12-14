@@ -1,0 +1,15 @@
+.secrets.json
+.env
+.env.*
+*.zip
+*.log
+__pycache__/
+app-backup-pre-krepling/
+# Internal working files, not part of the public submission
+ORCA_HANDOFF.md
+SPEC.md
+deploy_pages.py
+run_sql.py
+e2e_test.py
+docs/SUBMISSION_DRAFT.md
+docs/VIDEO_SCRIPT.md
