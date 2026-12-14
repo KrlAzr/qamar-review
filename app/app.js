@@ -874,10 +874,17 @@ async function createSubmission(ev) {
   btn.textContent = "Submitting...";
   $("screening-note").hidden = false;
   try {
+    const { data: authData, error: authError } = await state.supabase.auth.getUser();
+    if (authError || !authData.user) throw new Error("Your session expired. Sign out and sign in again.");
+    if (authData.user.id !== state.user.id) {
+      state.user = authData.user;
+      await enterApp();
+      throw new Error("Account changed in another tab. Your view has refreshed, please submit again.");
+    }
     const { data, error } = await state.supabase
       .from("submissions")
       .insert({
-        submitter_id: state.user.id,
+        submitter_id: authData.user.id,
         title, region, channel, content,
         status: "screening",
         version: 1
@@ -900,7 +907,7 @@ async function createSubmission(ev) {
     $("submit-form").reset();
     document.querySelectorAll("#sample-buttons .chip").forEach((c) => c.classList.remove("active"));
   } catch (err) {
-    errBox.textContent = err.message || "Submission failed.";
+    errBox.textContent = /row-level security/i.test(err.message || "") ? "This account cannot submit. Sign out and sign in as a submitter, then try again." : (err.message || "Submission failed.");
     errBox.hidden = false;
   } finally {
     state.busy = false;
