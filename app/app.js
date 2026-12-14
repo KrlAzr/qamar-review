@@ -197,7 +197,7 @@ function renderShell() {
     .map((s) => s[0].toUpperCase()).join("") || "Q";
   $("profile-chip").innerHTML =
     `<span class="avatar">${escapeHtml(initials)}</span>` +
-    `<span><strong>${escapeHtml(name)}</strong><br><span class="muted">${escapeHtml(roleLabel(p))}</span></span>`;
+    `<span class="profile-text"><strong>${escapeHtml(name)}</strong><span class="muted">${escapeHtml(roleLabel(p))}</span></span>`;
 
   if (p.role === "submitter") {
     $("page-title").textContent = "Your submissions";
@@ -446,9 +446,42 @@ function renderStats() {
         [counts.approved || 0, "Approved"]
       ];
   $("stats").innerHTML = tiles
-    .map(([n, label]) => `<div class="stat"><b>${escapeHtml(n)}</b><span>${escapeHtml(label)}</span></div>`)
+    .map(([n, label]) => `<div class="stat"><b data-count="${escapeHtml(n)}">${escapeHtml(n)}</b><span>${escapeHtml(label)}</span></div>`)
     .join("");
+  animateStatCounts();
 }
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function animateStatCounts() {
+  document.querySelectorAll("#stats .stat b[data-count]").forEach((el) => {
+    const target = Number(el.getAttribute("data-count")) || 0;
+    if (reducedMotion.matches || target === 0) { el.textContent = String(target); return; }
+    const start = performance.now();
+    const tick = (now) => {
+      const p = Math.min((now - start) / 600, 1);
+      el.textContent = String(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) requestAnimationFrame(tick);
+      else el.textContent = String(target);
+    };
+    el.textContent = "0";
+    requestAnimationFrame(tick);
+  });
+}
+
+/* Spotlight Card: subtle pointer light on stat and detail cards. */
+let spotlightFrame = null;
+document.addEventListener("pointermove", (event) => {
+  if (reducedMotion.matches || spotlightFrame) return;
+  const card = event.target.closest && event.target.closest(".stat,.detail-card");
+  if (!card) return;
+  spotlightFrame = requestAnimationFrame(() => {
+    spotlightFrame = null;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty("--spot-x", `${event.clientX - rect.left + card.scrollLeft}px`);
+    card.style.setProperty("--spot-y", `${event.clientY - rect.top + card.scrollTop}px`);
+  });
+}, { passive: true });
 
 function renderList() {
   const filter = $("status-filter").value;
@@ -522,118 +555,146 @@ async function loadDetail(id) {
   renderDetail();
 }
 
+
+function teamName(team) {
+  const t = String(team || "").toLowerCase();
+  if (t === "shariah") return "Shariah";
+  if (t === "compliance") return "Compliance";
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Review";
+}
+
 function nextStepHtml(s, findings) {
-  const escalateTeams = [...new Set(
-    findings.filter((f) => f.severity === "ESCALATE").map((f) => f.team)
-  )];
+  const teams = [...new Set(findings.filter((f) => f.severity === "ESCALATE").map((f) => teamName(f.team)))];
+  const fixCount = findings.filter((f) => f.severity === "FIX").length;
   switch (s.status) {
     case "screening":
-      return `<div class="next-step info"><strong>Screening now.</strong> The rulebook check is running. Refresh in a few seconds.</div>`;
+      return `<div class="next-step info"><strong>AI is checking this now.</strong> Wait a few seconds, then refresh.</div>`;
     case "auto_rejected":
-      return `<div class="next-step bad"><strong>Auto-rejected.</strong> An ABSOLUTE rule was broken, so this version cannot be approved by anyone. Edit the content and resubmit as a new version.</div>`;
+      return `<div class="next-step bad"><strong>Auto-rejected.</strong> A serious rule was broken, so nobody can approve this version. Edit it below and resubmit.</div>`;
     case "changes_needed":
-      return `<div class="next-step warn"><strong>Changes needed.</strong> Only FIX-level issues were found. Apply the suggested fixes, then edit and resubmit.</div>`;
+      return `<div class="next-step warn"><strong>Marketing, your turn.</strong> Apply the ${fixCount || findings.length} fix${(fixCount || findings.length) === 1 ? "" : "es"} below, then resubmit for checking.</div>`;
     case "in_review":
-      return escalateTeams.length
-        ? `<div class="next-step info"><strong>In review.</strong> Waiting on ${escapeHtml(escalateTeams.join(" and "))} approval${escalateTeams.length > 1 ? ". Both teams must approve" : ""}.</div>`
-        : `<div class="next-step info"><strong>No issues found.</strong> Waiting on Compliance final sign-off for the ${escapeHtml(s.region)} region.</div>`;
+      return teams.length
+        ? `<div class="next-step info"><strong>Waiting for ${escapeHtml(teams.join(" and "))} (${escapeHtml(s.region)}) to approve.</strong>${teams.length > 1 ? " Both teams must say yes." : ""} Nothing for Marketing to do yet.</div>`
+        : `<div class="next-step info"><strong>No issues found.</strong> Waiting for Compliance (${escapeHtml(s.region)}) final sign-off before it can publish.</div>`;
     case "screening_failed":
-      return `<div class="next-step warn"><strong>Screening failed.</strong> The AI check did not complete, so this is not approved. Retry screening below.</div>`;
+      return `<div class="next-step warn"><strong>The AI check did not finish.</strong> This is not approved. Try the check again below.</div>`;
     case "approved":
-      return `<div class="next-step good"><strong>Approved.</strong> This version can be published.</div>`;
+      return `<div class="next-step good"><strong>Approved.</strong> Safe to publish this exact version.</div>`;
     case "rejected":
-      return `<div class="next-step bad"><strong>Rejected by a reviewer.</strong> See the review note below, edit, and resubmit.</div>`;
+      return `<div class="next-step bad"><strong>Sent back by a reviewer.</strong> Do not publish. Read their message below, edit, and resubmit.</div>`;
     default:
       return "";
   }
 }
 
+
 function findingsHtml(findings, version) {
   const current = findings.filter((f) => f.version === version);
   const shown = current.length ? current : findings;
   if (!shown.length) {
-    return `<p class="muted">No findings recorded for this version. Either screening found no issues, or it has not run yet.</p>`;
+    return `<p class="muted">No issues found in this version, or the AI check has not run yet.</p>`;
   }
+  const sevLabel = { ABSOLUTE: "Serious breach", ESCALATE: "Needs expert review", FIX: "Fix needed" };
   const order = { ABSOLUTE: 0, ESCALATE: 1, FIX: 2 };
   const sorted = [...shown].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
-  const rows = sorted.map((f) => `
-    <tr>
-      <td><span class="rule-id">${escapeHtml(f.rule_id)}</span></td>
-      <td>${escapeHtml(f.team)}</td>
-      <td>${severityBadge(f.severity)}</td>
-      <td class="excerpt">${escapeHtml(f.excerpt || "-")}</td>
-      <td>${escapeHtml(f.suggested_fix || "-")}</td>
-    </tr>`).join("");
-  return `<div style="overflow-x:auto"><table class="findings">
-    <thead><tr><th>Rule</th><th>Team</th><th>Severity</th><th>Offending text</th><th>Suggested fix</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>
-    <p class="fineprint">Every finding is shown, not only the most severe. Overall status follows the most severe finding.</p>`;
+  const cards = sorted.map((f) => `
+    <article class="finding-card finding-${escapeHtml(f.severity)}">
+      <div class="finding-head">
+        <span class="badge sev-${escapeHtml(f.severity)}">${escapeHtml(sevLabel[f.severity] || f.severity)}</span>
+        <span class="finding-meta">${escapeHtml(teamName(f.team))} rule ${escapeHtml(f.rule_id)}</span>
+      </div>
+      <p class="finding-excerpt"><span>What is wrong</span>${escapeHtml(f.excerpt || "-")}</p>
+      <p class="finding-fix"><span>Fix it like this</span>${escapeHtml(f.suggested_fix || "-")}</p>
+    </article>`).join("");
+  return `<div class="finding-list">${cards}</div>
+    <p class="fineprint finding-note">All issues are shown. The most serious one decides what happens next.</p>`;
 }
 
+
 function reviewsHtml(reviews, version) {
-  if (!reviews.length) return `<p class="muted">No reviewer decisions yet.</p>`;
+  if (!reviews.length) return `<p class="muted">Nobody has decided yet.</p>`;
   return reviews.map((r) => `
     <div class="review-item">
-      <span class="decision-${escapeHtml(r.decision)}">${escapeHtml(r.decision)}</span>
-      by <strong>${escapeHtml(r.team)}</strong> reviewer
-      <span class="muted">- version ${escapeHtml(r.version)}${r.version === version ? " (current)" : ""}, ${escapeHtml(fmtDate(r.created_at))}</span>
-      ${r.note ? `<div>${escapeHtml(r.note)}</div>` : ""}
+      <span class="decision-${escapeHtml(r.decision)}">${r.decision === "approved" ? "Approved" : "Sent back"}</span>
+      by <strong>${escapeHtml(teamName(r.team))}</strong>
+      <span class="muted">- version ${escapeHtml(r.version)}${r.version === version ? " (this version)" : ""}, ${escapeHtml(fmtDate(r.created_at))}</span>
+      ${r.note ? `<div class="review-note">${escapeHtml(r.note)}</div>` : ""}
     </div>`).join("");
 }
 
+
 function auditHtml(audit) {
-  if (!audit.length) return `<p class="muted">No audit entries yet.</p>`;
+  if (!audit.length) return `<p class="muted">Nothing recorded yet.</p>`;
+  const labels = {
+    submitted: "Submitted", screening_completed: "AI checked", screening_failed: "AI check failed",
+    review_approved: "Approved", review_rejected: "Sent back", approved: "Approved",
+    rejected: "Sent back", resubmitted: "Resubmitted", status_changed: "Status changed",
+    auto_rejected: "Auto-rejected", changes_needed: "Fixes requested", in_review: "Sent for human review"
+  };
   return audit.map((a) => {
-    let detail = "";
-    if (a.detail && typeof a.detail === "object") {
-      const parts = Object.entries(a.detail)
-        .filter(([, v]) => v !== null && v !== undefined && v !== "")
-        .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);
-      detail = parts.join(" - ");
-    } else if (a.detail) {
-      detail = String(a.detail);
-    }
+    const key = String(a.action || "").toLowerCase();
+    const label = labels[key] || key.replace(/_/g, " ");
     return `<div class="audit-item">
-      <div><span class="audit-action">${escapeHtml(String(a.action || "").replace(/_/g, " "))}</span>
-      <span class="audit-meta">by ${escapeHtml(a.actor_label || (a.actor_id ? "user" : "system"))} - ${escapeHtml(fmtDate(a.created_at))}</span></div>
-      ${detail ? `<div class="audit-meta">${escapeHtml(detail)}</div>` : ""}
+      <div><span class="audit-action">${escapeHtml(label)}</span>
+      <span class="audit-meta">${escapeHtml(fmtDate(a.created_at))}</span></div>
     </div>`;
   }).join("");
 }
+
 
 function progressHtml(s, findings) {
   const current = findings.filter((f) => f.version === s.version);
   const counts = {};
   current.forEach((f) => { counts[f.severity] = (counts[f.severity] || 0) + 1; });
+  const teams = [...new Set(current.filter((f) => f.severity === "ESCALATE").map((f) => teamName(f.team)))];
+  const fixCount = counts.FIX || 0;
   const map = {
-    screening:        { pct: 38,  steps: ["done", "current", "", ""], fill: "" },
-    screening_failed: { pct: 38,  steps: ["done", "warn", "", ""], fill: "warn" },
-    in_review:        { pct: 62,  steps: ["done", "done", "current", ""], fill: "" },
-    changes_needed:   { pct: 100, steps: ["done", "done", "skipped", "warn"], fill: "warn" },
-    auto_rejected:    { pct: 100, steps: ["done", "done", "skipped", "terminal"], fill: "bad" },
-    approved:         { pct: 100, steps: ["done", "done", "done", "done"], fill: "good" },
-    rejected:         { pct: 100, steps: ["done", "done", "done", "terminal"], fill: "bad" }
+    screening:        { pct: 38,  steps: ["done", "current", "", ""] },
+    screening_failed: { pct: 38,  steps: ["done", "warn", "", ""] },
+    in_review:        { pct: 62,  steps: ["done", "done", "current", ""] },
+    changes_needed:   { pct: 100, steps: ["done", "done", "skipped", "warn"] },
+    auto_rejected:    { pct: 100, steps: ["done", "done", "skipped", "terminal"] },
+    approved:         { pct: 100, steps: ["done", "done", "done", "done"] },
+    rejected:         { pct: 100, steps: ["done", "done", "done", "terminal"] }
   };
-  const m = map[s.status] || { pct: 12, steps: ["current", "", "", ""], fill: "" };
-  const labels = ["Submitted", "AI screened", "Human review",
-    s.status === "approved" ? "Approved" :
-    s.status === "rejected" ? "Rejected" :
-    s.status === "auto_rejected" ? "Auto-rejected" :
-    s.status === "changes_needed" ? "Changes needed" : "Decision"];
+  const m = map[s.status] || { pct: 12, steps: ["current", "", "", ""] };
+  const stage =
+    s.status === "screening" ? "Step 2 of 4: AI is checking this" :
+    s.status === "screening_failed" ? "Step 2 of 4: AI check did not finish" :
+    s.status === "in_review" ? (teams.length
+      ? `Step 3 of 4: Waiting for ${teams.join(" and ")} review`
+      : "Step 3 of 4: Waiting for Compliance sign-off") :
+    s.status === "changes_needed" ? `Action needed: fix ${fixCount || current.length} issue${(fixCount || current.length) === 1 ? "" : "s"}` :
+    s.status === "auto_rejected" ? "Done: Auto-rejected, serious rule broken" :
+    s.status === "approved" ? "Done: Approved, safe to publish" :
+    s.status === "rejected" ? "Done: Sent back by reviewer" :
+    "Step 1 of 4: Submitted";
+  const labels = ["Submitted", "AI checked", "Human review", "Decision"];
+  const chipText = {
+    ABSOLUTE: (n) => `${n} serious breach${n === 1 ? "" : "es"}`,
+    ESCALATE: (n) => `${n} need${n === 1 ? "s" : ""} expert review`,
+    FIX: (n) => `${n} fix${n === 1 ? "" : "es"} needed`
+  };
   const chips = current.length
     ? ["ABSOLUTE", "ESCALATE", "FIX"].filter((k) => counts[k])
-        .map((k) => `<span class="progress-chip sev-${k}">${counts[k]} ${k}</span>`).join("")
+        .map((k) => `<span class="progress-chip sev-${k}">${escapeHtml(chipText[k](counts[k]))}</span>`).join("")
     : (s.status === "screening" || s.status === "screening_failed"
-        ? `<span class="progress-chip">Findings pending</span>`
-        : `<span class="progress-chip none">No findings</span>`);
+        ? `<span class="progress-chip">Checking for issues</span>`
+        : `<span class="progress-chip none">No issues found</span>`);
+  const segments = labels.map((l, i) => `
+      <div class="progress-seg ${m.steps[i]}">
+        <span class="progress-seg-bar"></span>
+        <span class="progress-seg-label">${escapeHtml(l)}</span>
+      </div>`).join("");
   return `
   <div class="progress-pin">
     <div class="progress-top">${statusBadge(s.status)}
-      <span class="progress-title" title="${escapeHtml(s.title)}">${escapeHtml(s.title)}</span>
       <span class="progress-pct">${m.pct}%</span></div>
-    <div class="progress-bar"><div class="progress-fill ${m.fill}" style="width:${m.pct}%"></div></div>
-    <ol class="progress-steps">${labels.map((l, i) =>
-      `<li class="${m.steps[i]}">${escapeHtml(l)}</li>`).join("")}</ol>
+    <div class="progress-title" title="${escapeHtml(s.title)}">${escapeHtml(s.title)}</div>
+    <div class="progress-stage">${escapeHtml(stage)}</div>
+    <div class="progress-segments" role="img" aria-label="${escapeHtml(stage)}">${segments}
+    </div>
     <div class="progress-chips">${chips}</div>
   </div>`;
 }
@@ -651,31 +712,30 @@ function renderDetail() {
   box.innerHTML = `
     ${progressHtml(s, findings)}
     <div class="detail-head">
-      <div><span class="tag">${escapeHtml(s.region)}</span>
-      <span class="tag">${escapeHtml(s.channel)}</span> <span class="tag">Version ${escapeHtml(s.version)}</span></div>
-      <h2>${escapeHtml(s.title)}</h2>
+      <div class="detail-tags"><span class="tag">${escapeHtml(s.region)}</span>
+      <span class="tag">${escapeHtml(s.channel)}</span><span class="tag">Version ${escapeHtml(s.version)}</span></div>
       <div class="muted">Submitted ${escapeHtml(fmtDate(s.created_at))} - updated ${escapeHtml(fmtDate(s.updated_at))}</div>
       ${nextStepHtml(s, findings.filter((f) => f.version === s.version))}
     </div>
 
-    <div class="detail-section"><h3>Content</h3>
+    <div class="detail-section"><h3>The content</h3>
       <div class="content-box">${escapeHtml(s.content)}</div>
     </div>
 
-    <div class="detail-section"><h3>Screening findings</h3>
+    <div class="detail-section"><h3>What the AI found</h3>
       ${findingsHtml(findings, s.version)}
     </div>
 
-    <div class="detail-section"><h3>Reviews</h3>
+    <div class="detail-section"><h3>Who decided</h3>
       ${reviewsHtml(reviews, s.version)}
     </div>
 
     ${canRetry ? `
-    <div class="detail-section"><h3>Retry screening</h3>
+    <div class="detail-section"><h3>Try the AI check again</h3>
       <div class="review-box">
-        <p class="muted" style="margin:0">Screening did not complete. A failed check is never treated as approved.</p>
+        <p class="muted" style="margin:0">The AI check did not finish, so this is not approved yet.</p>
         <div class="review-actions">
-          <button type="button" class="btn btn-primary" id="retry-btn">Retry screening</button>
+          <button type="button" class="btn btn-primary" id="retry-btn">Try again</button>
         </div>
       </div>
     </div>` : ""}
@@ -683,20 +743,20 @@ function renderDetail() {
     ${canReview ? `
     <div class="detail-section"><h3>Your decision</h3>
       <div class="review-box">
-        <label>Note for the submitter (optional)
-          <textarea id="review-note" rows="3" placeholder="Why are you approving or rejecting?"></textarea>
+        <label>Message to Marketing (optional)
+          <textarea id="review-note" rows="3" placeholder="Tell Marketing why, in plain words"></textarea>
         </label>
         <div id="review-error" class="alert alert-error" hidden></div>
         <div class="review-actions">
-          <button type="button" class="btn btn-primary" id="approve-btn">Approve</button>
-          <button type="button" class="btn btn-danger" id="reject-btn">Reject</button>
+          <button type="button" class="btn btn-primary" id="approve-btn">Approve<span class="btn-sub">Safe to publish</span></button>
+          <button type="button" class="btn btn-danger" id="reject-btn">Send back<span class="btn-sub">Not safe yet</span></button>
         </div>
-        <p class="fineprint" style="margin:0">The backend checks your role, region and team routing before recording this. If both teams were escalated to, both must approve.</p>
+        <p class="fineprint" style="margin:0">Only your team and region can decide here. If both Shariah and Compliance were asked, both must approve.</p>
       </div>
     </div>` : ""}
 
     ${canEdit ? `
-    <div class="detail-section"><h3>Edit and resubmit</h3>
+    <div class="detail-section"><h3>Fix and resubmit</h3>
       <form id="edit-form" class="edit-box" novalidate>
         <label>Title<input id="e-title" type="text" value="${escapeHtml(s.title)}" required maxlength="160"></label>
         <div class="form-grid">
@@ -713,13 +773,13 @@ function renderDetail() {
         <label>Content<textarea id="e-content" rows="7" required>${escapeHtml(s.content)}</textarea></label>
         <div id="edit-error" class="alert alert-error" hidden></div>
         <div class="review-actions">
-          <button type="submit" class="btn btn-primary" id="resubmit-btn">Resubmit as version ${escapeHtml(Number(s.version) + 1)}</button>
+          <button type="submit" class="btn btn-primary" id="resubmit-btn">Resubmit for checking</button>
         </div>
-        <p class="fineprint" style="margin:0">Resubmitting runs screening again on the new version. Previous findings and the audit log stay on record.</p>
+        <p class="fineprint" style="margin:0">This becomes version ${escapeHtml(Number(s.version) + 1)} and the AI checks it again. Old versions stay in History.</p>
       </form>
     </div>` : ""}
 
-    <div class="detail-section"><h3>Audit log</h3>
+    <div class="detail-section"><h3>History</h3>
       ${auditHtml(audit)}
     </div>`;
 
